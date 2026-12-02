@@ -6,14 +6,14 @@
 // How it should work:
 #ifndef ELEVATOR_HOME_COMMAND_HPP_
 #define ELEVATOR_HOME_COMMAND_HPP_
-#include "tap/control/comprised_command.hpp"
+#include "tap/control/command.hpp"
 
 #include "control/elevator/elevator_subsystem.hpp"
 #include "control/elevator/motors/elevator_motor.hpp"
 
 namespace src::control::elevator
 {
-class ElevatorHomeCommand : public tap::control::ComprisedCommand
+class ElevatorHomeCommand : public tap::control::Command
 {
 public:
     ElevatorHomeCommand(tap::Drivers *drivers, ElevatorSubsystem *elevator);
@@ -31,7 +31,7 @@ public:
     //     timer.
     void end(bool interrupted) override;
 
-    bool isFinished() override;
+    bool isFinished() const override;
 
     //     - stall timer >= ~150 ms (we're sitting on the hard stop), OR a bottom limit switch
     //     is
