@@ -15,7 +15,14 @@ ElevatorSubsystem::ElevatorSubsystem(
 {
 }
 
-void ElevatorSubsystem::initialize() { elevator_motor->initialize(); }
+void ElevatorSubsystem::initialize()
+{
+    elevator_motor->initialize();
+
+    kG = elevator_motor->config.kG;
+    heightPid = tap::algorithms::SmoothPid(elevator_motor->config.pidConfig);
+    prevTimeMs = tap::arch::clock::getTimeMilliseconds();
+}
 
 void ElevatorSubsystem::refresh()
 {
@@ -49,7 +56,10 @@ void ElevatorSubsystem::refresh()
     out += kG;
     //
     //   6. Clamp to what the motor accepts and send it:
-    out = tap::algorithms::limitVal(out, -MAX_OUTPUT, MAX_OUTPUT);  // C620: 16384
+    out = tap::algorithms::limitVal(  // find header file for this limitVal function
+        out,
+        -MAX_OUTPUT,
+        MAX_OUTPUT);  // C620: 16384 idk find header file
     elevator_motor->setMotorOutput(out);
 }
 
