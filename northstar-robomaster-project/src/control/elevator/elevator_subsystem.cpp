@@ -1,5 +1,6 @@
 #include "elevator_subsystem.hpp"
 
+#include "tap/algorithms/math_user_utils.hpp"
 #include "tap/architecture/clock.hpp"
 
 namespace src::control::elevator
@@ -9,7 +10,8 @@ ElevatorSubsystem::ElevatorSubsystem(
     const ElevatorConfig& config,
     ElevatorMotor* elevator_motor)
     : tap::control::Subsystem(drivers),
-      elevator_motor(elevator_motor)
+      elevator_motor(elevator_motor),
+      heightPid()
 {
 }
 

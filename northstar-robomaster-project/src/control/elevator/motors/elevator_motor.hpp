@@ -28,6 +28,8 @@ public:
     //
     void zeroHere();       // zeroOffset = current unwrapped position; homed = true
     bool isHomed() const;  // return !needsHoming() || homed;
+
+    ElevatorConfig& config;
     //
 private:
     float zeroOffset = 0.0f;  // encoder reading at the bottom, set by the home command
@@ -54,8 +56,6 @@ private:
     //   To force homing off during bench testing (e.g. no hard stop built yet), add a config flag
     bool homingEnabled = true;  /// When it's false, treat the motor as homed, with the carriage's
     //   power-up position as 0 m. In that case, ALWAYS power on with the carriage at the bottom.
-
-    ElevatorConfig& config;
 };
 
 }  // namespace src::control::elevator
