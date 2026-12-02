@@ -16,7 +16,7 @@ namespace src::control::elevator
 class ElevatorHomeCommand : public tap::control::ComprisedCommand
 {
 public:
-    ElevatorHomeCommand(Drivers *drivers, ElevatorSubsystem *elevator);
+    ElevatorHomeCommand(tap::Drivers *drivers, ElevatorSubsystem *elevator);
     void initialize() override;
     //     - If !motor->needsHoming() (or homing is disabled in config), do nothing. isFinished()
     //       returns true right away.
