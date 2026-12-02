@@ -89,9 +89,6 @@
     ],
     "C_Cpp.default.cppStandard": "c++20",
     "C_Cpp.default.cStandard": "c11",
-    "C_Cpp.default.forcedInclude": [
-        "northstar-robomaster-project/robot-type/robot_type.hpp"
-    ],
     "[markdown]": {
         "editor.wordWrap": "off",
         "editor.quickSuggestions": {

@@ -352,9 +352,14 @@ src::control::chassis::ChassisOdometry *chassisOdometry =
         src::control::chassis::DIST_TO_CENTER,
         src::control::chassis::WHEEL_DIAMETER_M);
 
+// Chassis power sensing board (INA260 on the PM01 chassis port), on the chassis motor bus.
+src::communication::can::ChassisPowerSensor chassisPowerSensor(
+    drivers(),
+    CanBus::CAN_BUS1,
+    src::communication::can::chassis_power_sensor_frame::DEFAULT_CAN_ID);
+
 // chassis subsystem
 // TODO unfuck cordiate frame, make right hand rule.
-// TODO get curent and voltage sensors and make good power limiting
 src::control::chassis::HolonomicChassisSubsystem chassisSubsystem(
     drivers(),
     src::control::chassis::ChassisConfig{
@@ -371,7 +376,8 @@ src::control::chassis::HolonomicChassisSubsystem chassisSubsystem(
             src::control::chassis::VELOCITY_PID_MAX_OUTPUT),
     },
     &turret.yawMotor,
-    chassisOdometry);
+    chassisOdometry,
+    &chassisPowerSensor);
 
 src::control::chassis::ChassisDriveCommand chassisDriveCommand(
     &chassisSubsystem,
@@ -463,6 +469,7 @@ Trigger ctrlCPressedUI = (TriggerHelpers::button(drivers(), Remote::Key::C) &&
 void initializeSubsystems([[maybe_unused]] Drivers *drivers)
 {
     dummySubsystem.initialize();
+    chassisPowerSensor.initialize();
     chassisSubsystem.initialize();
     agitator.initialize();
     flywheel.initialize();
