@@ -38,34 +38,26 @@ static constexpr tap::motor::MotorId RIGHT_FRONT_MOTOR_ID = tap::motor::MOTOR1;
 /// CAN ID of the right back drive motor.
 static constexpr tap::motor::MotorId RIGHT_BACK_MOTOR_ID = tap::motor::MOTOR4;
 
-/// Converts a motor output command into the current it draws, in amps. Used by the power
-/// limiter to predict draw before committing to an output.
-static constexpr float AMPS_DESIRED_OUTPUT_RATIO = 20.0f / 16384.0f;  // I/Output
-/// Nominal chassis bus voltage, in volts.
-static constexpr float CHASSIS_VOLTAGE = 24.0f;
-
 /**
- * Power model used by `getChassisPowerDraw` until the chassis has real power sensors. Per motor:
- *
- *     P = Kt * I * w  +  k1 * I^2  +  k2 * w^2
- *
- * summed over the motors, plus a static draw. `I` is the C620's measured current (A) and `w` the
- * wheel shaft speed (rad/s).
- *
- * @warning `k1`, `k2`, and the static draw are starting guesses, not measured. Calibrate them by
- *      driving over the power limit and matching the model to the referee system's power buffer,
- *      which falls at `(P - limit)` watts, or against a bench power meter.
+ * Measured-power loop (`PowerLimiter`). Sign: power is positive into the chassis from the PM01
+ * chassis port.
  */
-/// M3508 torque constant at the output shaft (after the gearbox), in N*m/A. Matches taproot's
-/// `M3508Constants::getTorqueConstant()`.
-static constexpr float M3508_TORQUE_CONSTANT_NM_PER_A = 0.3f;
-/// Copper loss coefficient, in W/A^2. Starting value 1.5 * 0.194 ohm (M3508 phase resistance).
-/// Calibrate.
-static constexpr float POWER_MODEL_COPPER_LOSS_W_PER_A2 = 1.5f * 0.194f;
-/// Speed-dependent loss (friction, iron loss) coefficient, in W/(rad/s)^2. Calibrate.
-static constexpr float POWER_MODEL_SPEED_LOSS_W_PER_RAD2 = 0.0f;
-/// Draw of the whole drivetrain at rest (motor controllers idling), in watts. Calibrate.
-static constexpr float POWER_MODEL_STATIC_W = 0.0f;
+/// How fast the power loop moves the output scale per watt of error, in 1/(W*s). At 0.1, drawing
+/// 50 W over the target cuts the scale by 5 per second (0.01 per 2 ms loop). Chosen by estimate to
+/// settle without oscillation with a few milliseconds of sensor delay; tune on the robot.
+static constexpr float POWER_LOOP_GAIN_PER_W_S = 0.1f;
+/// The highest output scale used while no power sensor is online, in [0, 1]. `getNoSensorScale`
+/// cuts it further as the referee buffer drains. Set it low enough to keep the chassis under the
+/// lowest limit (75 W) at full stick, so that cut rarely acts.
+/// Starting guess; confirm on each robot.
+static constexpr float POWER_NO_SENSOR_SCALE = 0.4f;
+/// Referee buffer level at which the no-sensor scale reaches 0, in joules. It rises linearly to
+/// `POWER_NO_SENSOR_SCALE` at `POWER_BUFFER_FULL_J - POWER_BUFFER_DEADBAND_J`. Kept above 0 so the
+/// buffer settles with energy to spare instead of emptying.
+static constexpr float POWER_NO_SENSOR_MIN_BUFFER_J = 10.0f;
+/// How far below the referee limit the power loop aims, in watts. Covers small disagreement
+/// between our sensor and the referee's measurement, so it does not slowly drain the buffer.
+static constexpr float POWER_TARGET_MARGIN_W = 2.0f;
 
 /// Power target used when the referee system is offline, in watts, so an unplugged referee
 /// system slows the robot rather than letting it draw freely. The ARCC 2026 default (HP Priority)
@@ -85,28 +77,9 @@ static constexpr float POWER_BUFFER_FULL_J = 60.0f;
 /// small, brief overshoots without slowing the robot.
 static constexpr float POWER_BUFFER_DEADBAND_J = 10.0f;
 /// How much the power target drops per joule the buffer is below the deadband, in watts per joule.
-/// This feedback is what corrects for error in the power model.
+/// Backs up the power loop: if it lets the buffer drain anyway, the target itself comes down.
 static constexpr float POWER_BUFFER_GAIN_W_PER_J = 3.0f;
 
-/// How far the rotation ramp may run ahead of the measured rotation speed while the power loop is
-/// limiting, in radians/second. The rotational counterpart of `RAMP_WINDUP_MARGIN_MPS`: stops
-/// beyblade's large request from winding the ramp up so the spin stops soon after release.
-static constexpr float ROTATION_WINDUP_MARGIN_RADPS = 2.0f;
-
-/// How far a translation ramp may run ahead of the measured chassis velocity while the power loop
-/// is limiting, in m/s. Keeps the setpoint from winding up beyond what the robot can reach (so it
-/// stops promptly on release) while still letting it start moving when another demand, such as
-/// beyblade spin, is what is using the power.
-static constexpr float RAMP_WINDUP_MARGIN_MPS = 0.5f;
-
-/// How fast the beyblade's share of the rotation budget shrinks while the power loop is limiting,
-/// as a fraction of the budget per second. Backing spin off is what gives translation priority.
-static constexpr float BEYBLADE_BUDGET_DOWN_RATE = 1.0f;
-/// How fast the beyblade's share of the rotation budget recovers while power is not limiting, as
-/// a fraction of the budget per second.
-static constexpr float BEYBLADE_BUDGET_UP_RATE = 0.3f;
-/// Smallest share of the rotation budget beyblade is ever backed off to.
-static constexpr float BEYBLADE_BUDGET_MIN_FRACTION = 0.2f;
 /// Top speed of an M3508 at the **motor shaft**, in RPM: its 482 RPM free-running output speed
 /// scaled up through the 3591:187 gearbox. Roughly 9256. These are the units `mpsToRpm` and the
 /// wheel velocity PID work in.

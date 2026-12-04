@@ -19,6 +19,11 @@
  * `ChassisSubsystem` resolves a translation and rotation request into four wheel speeds, ramps
  * them, and keeps the total inside the referee system's power budget. It also defines the robot's
  * canonical coordinate frame (+X forward, +Y left).
+ *
+ * Power limiting is one loop on measured power (`PowerLimiter`): every motor output is scaled by
+ * one factor that integrates the gap between the target and the power the `ChassisPowerSensor`
+ * reads, clamped to [0, 1]. Without a sensor online the factor is a fixed, low cap, cut further
+ * as the referee's power buffer drains (`getNoSensorScale`).
  */
 
 /**

@@ -5,6 +5,8 @@
 #include "tap/algorithms/ramp.hpp"
 #include "tap/drivers.hpp"
 
+#include "communication/can/chassis/chassis_power_sensor.hpp"
+#include "control/chassis/chassis_power.hpp"
 #include "control/chassis/chassis_subsystem.hpp"
 #include "control/chassis/constants/chassis_constants.hpp"
 #include "modm/math/filter/pid.hpp"
@@ -48,9 +50,10 @@ struct ChassisConfig
  *
  * Resolves a translation and rotation request into four wheel speeds, ramping the translation so
  * the robot does not lurch, and runs a velocity PID per wheel. Power is limited in `refresh` by
- * scaling the PID outputs so the modelled draw meets `getChassisPowerTarget`. Positive output on all four motors pushes the left side forward
- * and the right side back (the right-side motors are mirrored) -- a clockwise pivot -- so
- * `rotational` is negated before it reaches the wheels to make it counterclockwise positive.
+ * scaling the PID outputs so the measured draw meets `getChassisPowerTarget` (see `PowerLimiter`).
+ * Positive output on all four motors pushes the left side forward and the right side back (the
+ * right-side motors are mirrored) -- a clockwise pivot -- so `rotational` is negated before it
+ * reaches the wheels to make it counterclockwise positive.
  *
  * Translation is never interpreted in the chassis frame directly -- both drive methods supply a
  * heading and rotate the request into it, which is what makes turret-relative and field-relative
@@ -83,14 +86,18 @@ public:
      * @param[in] yawMotor The turret yaw motor, read to find where the turret points relative to
      *      the chassis.
      * @param[in] chassisOdometry Odometry to drive from and feed. Optional: when omitted, the
-     *      acceleration taper and rotation budget fall back to the ramped setpoints instead of
-     *      measured velocity, and no odometry is updated in `refresh`.
+     *      rotation limit falls back to the ramped setpoints instead of measured velocity, and no
+     *      odometry is updated in `refresh`.
+     * @param[in] powerSensor The chassis power sensor on the PM01 chassis port. Optional: while it
+     *      is absent or offline, every motor output is capped at `getNoSensorScale`, at most
+     *      `POWER_NO_SENSOR_SCALE`.
      */
     HolonomicChassisSubsystem(
         tap::Drivers* drivers,
         const ChassisConfig& config,
         src::control::turret::TurretMotor* yawMotor,
-        ChassisOdometry* chassisOdometry = nullptr);
+        ChassisOdometry* chassisOdometry = nullptr,
+        src::communication::can::ChassisPowerSensor* powerSensor = nullptr);
 
     /// Initializes all four drive motors. Must be called before the chassis can be driven.
     void initialize() override;
@@ -105,18 +112,17 @@ public:
     float getChassisRotationSpeed() override;
 
     /// The motor's top wheel speed, less the robot's translation speed (from odometry, or from the
-    /// ramped setpoints when no odometry is attached), scaled by `rotationBudgetFraction`.
+    /// ramped setpoints when no odometry is attached), scaled by the power loop's current scale so
+    /// beyblade spin backs off before translation while power is limiting.
     float calculateMaxRotationSpeed() override;
 
-    /// A model, not a sensor: built from each motor's measured current and speed using the
-    /// power model in `chassis_constants.hpp`, so it tracks the real draw only as well as that
-    /// model is calibrated. Replace with taproot's `PowerLimiter` and current/voltage sensors once
-    /// the chassis has them.
+    /// The power sensor's measured chassis power, in watts, positive into the chassis and never
+    /// negative. 0 while the sensor is absent or offline.
     float getChassisPowerDraw() override;
 
     /// Runs each wheel's velocity PID against the speeds computed by the last drive call, scales
-    /// the outputs so the modelled power meets `getChassisPowerTarget`, adapts
-    /// `rotationBudgetFraction`, then advances the attached odometry. Called once per control loop
+    /// the outputs by `powerLimiter` so the measured power meets `getChassisPowerTarget`, then
+    /// advances the attached odometry. Called once per control loop
     /// iteration by the scheduler.
     void refresh() override;
 
@@ -128,8 +134,9 @@ public:
 private:
     /**
      * The one drive path: ramps the request, rotates the translation by `heading` into the chassis
-     * frame, and resolves it and the rotation into four wheel speeds, scaled down together if any
-     * exceeds what the motor can reach. Power limiting happens in `refresh`.
+     * frame, and resolves it and the rotation into four wheel speeds. Translation has priority: if
+     * it alone exceeds what a motor can reach, all four are scaled down together, and rotation
+     * only gets the wheel speed left over. Power limiting happens in `refresh`.
      *
      * If all four motors are offline, resets the drive state (see `resetDriveState`) instead, so
      * driving starts from rest when they come back.
@@ -144,8 +151,8 @@ private:
      */
     void driveBasedOnHeading(float forward, float sideways, float rotational, float heading);
 
-    /// Zeros the ramps, wheel setpoints, and wheel PIDs, so the next drive starts from rest rather
-    /// than resuming a stale setpoint.
+    /// Zeros the ramps, wheel setpoints, and wheel PIDs, and drops the power loop back to its
+    /// no-sensor cap, so the next drive starts from rest rather than resuming a stale setpoint.
     void resetDriveState();
 
     /**
@@ -162,17 +169,16 @@ private:
      * @param[in] maxAcceleration Limit applied when the ramp is moving away from zero, in
      *      ramp-units per second squared.
      * @param[in] maxDeceleration Limit applied when the ramp is moving toward zero or reversing,
-     *      in ramp-units per second squared.
-     * @param[in] dt Time since this ramp was last advanced, in **seconds**.
-     * @param[in] allowAcceleration When `false`, the ramp holds instead of accelerating.
-     *      Deceleration is always allowed.
+     *      in ramp-units per second squared. The ramp advances by one main loop period,
+     *      `tap::Drivers::DT`.
      */
     static void applyAccelerationToRamp(
         tap::algorithms::Ramp& ramp,
         float maxAcceleration,
-        float maxDeceleration,
-        float dt,
-        bool allowAcceleration);
+        float maxDeceleration);
+
+    /// @return Whether a power sensor is attached and currently online.
+    bool isPowerSensorOnline() const;
 
     /**
      * Converts a desired wheel surface speed into the motor speed that produces it.
@@ -205,17 +211,11 @@ private:
     /// request was made in), rotational.
     std::array<tap::algorithms::Ramp, 3> rampControllers;
 
-    /// The factor the last `refresh` scaled every motor output by to meet the power target, in
-    /// [0, 1]. Below 1 means the power loop is limiting.
-    float powerLimitScale = 1.0f;
+    /// The chassis power sensor, or nullptr if this robot has none.
+    src::communication::can::ChassisPowerSensor* powerSensor;
 
-    /// Share of the physical rotation limit that `calculateMaxRotationSpeed` offers beyblade, in
-    /// [`BEYBLADE_BUDGET_MIN_FRACTION`, 1]. Backs off while the power loop limits a rotating
-    /// chassis, which leaves power for translation, and recovers when it stops limiting.
-    float rotationBudgetFraction = 1.0f;
-
-    /// The `rotational` argument of the last drive call, in radians/second.
-    float lastRotationalCommand = 0.0f;
+    /// Scales every motor output so the measured power meets the target. See `PowerLimiter`.
+    PowerLimiter powerLimiter;
 
 protected:
     /// The four drive motors. Indexed by `MotorId`.

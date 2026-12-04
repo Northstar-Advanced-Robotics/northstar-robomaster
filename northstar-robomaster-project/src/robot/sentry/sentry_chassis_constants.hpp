@@ -46,11 +46,9 @@ static constexpr float MAX_CHASSIS_SPEED_MPS = 3.2f;
 // m/s/s
 static constexpr float CHASSIS_ACCEL_VALUE = 2.5f;
 static constexpr float CHASSIS_DECCEL_VALUE = 7.5f;
-static constexpr float ACCEL_TAPER_FACTOR = 0.7f;
 
 // rad/s/s
 static constexpr float ROTATION_ACCEL_VALUE = 15.0f;
-static constexpr float ROTATION_ACCEL_TAPER_FACTOR = 0.8f;
 
 }  // namespace src::control::chassis
 

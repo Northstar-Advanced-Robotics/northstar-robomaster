@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cmath>
 
 #include "tap/drivers.hpp"
 
@@ -27,9 +26,11 @@ inline float getChassisPowerLimit(tap::Drivers* drivers)
  *
  * The chassis power the power loop should hold the drivetrain to right now.
  *
- * The referee limit, read live, cut back once the referee's power buffer falls more than
- * `POWER_BUFFER_DEADBAND_J` below full, so the buffer is never spent down toward the 5 second
- * chassis power-off. Never above the limit. See the buffer constants in `chassis_constants.hpp`.
+ * The referee limit, read live, less `POWER_TARGET_MARGIN_W` so small disagreements between our
+ * sensor and the referee's do not slowly drain the buffer, and cut back further once the referee's
+ * power buffer falls more than `POWER_BUFFER_DEADBAND_J` below full, so the buffer is never spent
+ * down toward the 5 second chassis power-off. Never above the limit. See the buffer constants in
+ * `chassis_constants.hpp`.
  *
  * @param[in] drivers The global drivers object.
  * @return The power target, in watts. `POWER_FALLBACK_LIMIT_W` while the referee system is
@@ -60,76 +61,92 @@ inline float getChassisPowerTarget(tap::Drivers* drivers)
 
     float bufferDeficit =
         std::max((POWER_BUFFER_FULL_J - POWER_BUFFER_DEADBAND_J) - buffer, 0.0f);
-    return std::max(limit - POWER_BUFFER_GAIN_W_PER_J * bufferDeficit, 0.0f);
+    return std::max(
+        limit - POWER_TARGET_MARGIN_W - POWER_BUFFER_GAIN_W_PER_J * bufferDeficit,
+        0.0f);
 }
 
 /**
  * @ingroup chassis
  *
- * The chassis power model from `chassis_constants.hpp`, accumulated over the drive motors and
- * kept in a form that can be evaluated with every motor current scaled by a common factor `k`:
+ * The output scale to use while no power sensor is online: `POWER_NO_SENSOR_SCALE`, cut in
+ * proportion as the referee's power buffer drains, so a cap set too high for this robot settles
+ * the buffer instead of emptying it.
  *
- *     P(k) = a*k^2 + b*k + c
+ * Full cap while the buffer is at or above `POWER_BUFFER_FULL_J - POWER_BUFFER_DEADBAND_J`,
+ * falling linearly to 0 at `POWER_NO_SENSOR_MIN_BUFFER_J`.
  *
- * `a` is the copper loss, `b` the mechanical power, and `c` the speed-dependent and static draw
- * (neither of which depends on current).
+ * @param[in] drivers The global drivers object.
+ * @return The scale, in [0, `POWER_NO_SENSOR_SCALE`]. `POWER_NO_SENSOR_SCALE` while the referee
+ *      system is offline, since there is then no buffer to protect or read.
  */
-struct PowerModel
+inline float getNoSensorScale(tap::Drivers* drivers)
 {
-    float a = 0.0f;
-    float b = 0.0f;
-    float c = POWER_MODEL_STATIC_W;
+    if (!drivers->refSerial.getRefSerialReceivingData())
+    {
+        return POWER_NO_SENSOR_SCALE;
+    }
 
+    float buffer = drivers->refSerial.getRobotData().chassis.powerBuffer;
+    float fullBuffer = POWER_BUFFER_FULL_J - POWER_BUFFER_DEADBAND_J;
+    float bufferFraction = std::clamp(
+        (buffer - POWER_NO_SENSOR_MIN_BUFFER_J) / (fullBuffer - POWER_NO_SENSOR_MIN_BUFFER_J),
+        0.0f,
+        1.0f);
+    return POWER_NO_SENSOR_SCALE * bufferFraction;
+}
+
+/**
+ * @ingroup chassis
+ *
+ * Holds the measured chassis power to a target by scaling every drive motor output by one factor.
+ *
+ * Sign: power is positive when energy flows from the PM01 chassis port into the chassis. While
+ * the sensor is online, each call integrates
+ *
+ *     scale += POWER_LOOP_GAIN_PER_W_S * (targetW - max(measuredW, 0)) * tap::Drivers::DT / 1000
+ *
+ * and clamps the result to [0, 1]. Drawing more than the target makes the error negative and
+ * lowers the scale; drawing less raises it, never past 1. Regenerated power is not credited by
+ * the referee system, so a negative reading counts as 0.
+ *
+ * While the sensor is offline (or absent) the scale is set to the caller's no-sensor scale (see
+ * `getNoSensorScale`), which never exceeds `POWER_NO_SENSOR_SCALE`, so a lost sensor always means
+ * less output. When the sensor comes back the loop starts from that scale and climbs.
+ */
+class PowerLimiter
+{
+public:
     /**
-     * @param[in] currentA The motor's current, in amps.
-     * @param[in] velocity The wheel shaft speed, in radians/second.
+     * Advances the loop by one main loop period, `tap::Drivers::DT`.
+     *
+     * @param[in] sensorOnline Whether `measuredW` is fresh and valid.
+     * @param[in] measuredW Measured chassis power, in watts, positive into the chassis. Ignored
+     *      when `sensorOnline` is false.
+     * @param[in] targetW The power to hold the chassis to, in watts.
+     * @param[in] noSensorScale The scale to hold while `sensorOnline` is false. Clamped to
+     *      [0, `POWER_NO_SENSOR_SCALE`].
+     * @return The new scale, in [0, 1].
      */
-    void addMotor(float currentA, float velocity)
+    float update(bool sensorOnline, float measuredW, float targetW, float noSensorScale)
     {
-        a += POWER_MODEL_COPPER_LOSS_W_PER_A2 * currentA * currentA;
-        b += M3508_TORQUE_CONSTANT_NM_PER_A * currentA * velocity;
-        c += POWER_MODEL_SPEED_LOSS_W_PER_RAD2 * velocity * velocity;
+        if (!sensorOnline)
+        {
+            scale = std::clamp(noSensorScale, 0.0f, POWER_NO_SENSOR_SCALE);
+            return scale;
+        }
+        float errorW = targetW - std::max(measuredW, 0.0f);
+        scale = std::clamp(scale + POWER_LOOP_GAIN_PER_W_S * errorW * tap::Drivers::DT / 1E3F, 0.0f, 1.0f);
+        return scale;
     }
 
-    /// @return The predicted draw with every current scaled by `k`, in watts. Can be negative
-    ///     while braking.
-    float at(float k) const { return a * k * k + b * k + c; }
+    /// Drops the scale back to the no-sensor cap, `POWER_NO_SENSOR_SCALE`.
+    void reset() { scale = POWER_NO_SENSOR_SCALE; }
+
+    /// @return The scale the last `update` produced, in [0, 1].
+    float getScale() const { return scale; }
+
+private:
+    float scale = POWER_NO_SENSOR_SCALE;
 };
-
-/**
- * @ingroup chassis
- *
- * Finds how far to scale every motor current so the predicted draw meets a power target.
- *
- * @param[in] model The draw at the currents about to be commanded.
- * @param[in] targetW The power to stay under, in watts.
- * @return The largest scale in [0, 1] with `model.at(scale) <= targetW`: 1 when the currents
- *      already fit, 0 when even zero current would exceed the target.
- */
-inline float solvePowerScale(const PowerModel& model, float targetW)
-{
-    if (model.at(1.0f) <= targetW)
-    {
-        return 1.0f;
-    }
-    if (model.c >= targetW)
-    {
-        return 0.0f;
-    }
-
-    // P(0) < target < P(1), so exactly one root of P(k) = target lies in (0, 1).
-    float d = model.c - targetW;
-    float k;
-    if (model.a > 1e-6f)
-    {
-        // a > 0 and d < 0, so the discriminant is positive and this is the positive root.
-        k = (-model.b + sqrtf(model.b * model.b - 4.0f * model.a * d)) / (2.0f * model.a);
-    }
-    else
-    {
-        // Linear: P(1) > target > P(0) means b > 0.
-        k = -d / model.b;
-    }
-    return std::clamp(k, 0.0f, 1.0f);
-}
 }  // namespace src::control::chassis
