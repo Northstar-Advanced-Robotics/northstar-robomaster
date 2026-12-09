@@ -123,6 +123,9 @@ void registerTestIoMappings(src::robot::testbed::Drivers *drivers)
 #endif
 #ifdef USING_FLYWHEEL
     // fPressedRunFlywheel
+    // gPressedRunAdjustableFlywheel
+    // rightSwitchUpIncrementFlywheelSpeed
+    // rightSwitchDownDecrementFlywheelSpeed
 #endif
 #ifdef USING_TURRET
     // xPressedCvControl

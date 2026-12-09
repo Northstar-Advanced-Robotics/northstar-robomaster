@@ -5,9 +5,11 @@ namespace src::control::flywheel
 ThreeFlywheelRunCommand::ThreeFlywheelRunCommand(
     ThreeFlywheelSubsystem *flywheel,
     float launchSpeed,
+    tap::communication::serial::RefSerial *refSerial,
     float spin)
     : flywheel(flywheel),
       launchSpeed(launchSpeed),
+      refSerial(refSerial),
       spin(spin)
 
 {
@@ -17,6 +19,27 @@ ThreeFlywheelRunCommand::ThreeFlywheelRunCommand(
 void ThreeFlywheelRunCommand::initialize()
 {
     flywheel->setDesiredSpin(spin);
+    flywheel->setDesiredLaunchSpeed(launchSpeed);
+}
+
+void ThreeFlywheelRunCommand::execute()
+{
+    if (refSerial != nullptr)
+    {
+        float bulletSpeed = refSerial->getRobotData().turret.bulletSpeed;
+        if (lastShotSpeed != bulletSpeed)
+        {
+            if (bulletSpeed > upperLimit)
+            {
+                launchSpeed -= decrement;
+            }
+            else if (bulletSpeed < lowerLimit)
+            {
+                launchSpeed += increment;
+            }
+        }
+        lastShotSpeed = bulletSpeed;
+    }
     flywheel->setDesiredLaunchSpeed(launchSpeed);
 }
 

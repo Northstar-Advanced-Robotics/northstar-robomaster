@@ -23,6 +23,11 @@ static constexpr tap::motor::MotorId LEFT_MOTOR_ID = tap::motor::MOTOR1;
 static constexpr tap::motor::MotorId RIGHT_MOTOR_ID = tap::motor::MOTOR2;
 static constexpr tap::motor::MotorId DOWN_MOTOR_ID = tap::motor::MOTOR3;  // three-flywheel only
 
+// six-flywheel only: the second stage, behind left/right/down above
+static constexpr tap::motor::MotorId BACK_LEFT_MOTOR_ID = tap::motor::MOTOR4;
+static constexpr tap::motor::MotorId BACK_RIGHT_MOTOR_ID = tap::motor::MOTOR5;
+static constexpr tap::motor::MotorId BACK_DOWN_MOTOR_ID = tap::motor::MOTOR6;
+
 static constexpr tap::can::CanBus CAN_BUS = tap::can::CanBus::CAN_BUS1;
 
 // dji constants

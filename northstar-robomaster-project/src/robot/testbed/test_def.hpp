@@ -34,6 +34,7 @@
 // #define USING_HERO_AGITATOR
 #define USING_FLYWHEEL
 // #define USING_TWO_FLYWHEEL  // with USING_FLYWHEEL: test two flywheels instead of three
+// #define USING_SIX_FLYWHEEL  // with USING_FLYWHEEL: test six flywheels instead of three
 
 #include "control/dummy_subsystem.hpp"
 
@@ -107,8 +108,10 @@ src::control::DummySubsystem dummySubsystem(drivers());
 
 #ifdef USING_FLYWHEEL
 
+#include "control/flywheel/dji_six_flywheel_subsystem.hpp"
 #include "control/flywheel/dji_three_flywheel_subsystem.hpp"
 #include "control/flywheel/dji_two_flywheel_subsystem.hpp"
+#include "control/flywheel/flywheel_adjustable_speed_command.hpp"
 #include "control/flywheel/flywheel_constants.hpp"
 #include "control/flywheel/three_flywheel_run_command.hpp"
 #include "control/flywheel/two_flywheel_run_command.hpp"
