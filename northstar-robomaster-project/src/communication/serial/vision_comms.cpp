@@ -329,15 +329,19 @@ void VisionComms::sendRobotIdMessage()
 
 void VisionComms::sendRobotOdometry()
 {
-    // Robots without a chassis (the test bed) never attach odometry. Skip the message rather than
-    // assert: a failed assert resets the board.
+#ifdef TARGET_TEST_BED
     if (chassisOdometry == nullptr)
     {
         return;
     }
+#endif
 
     if (sendOdometryMsgTimeout.execute())
     {
+#ifndef TARGET_TEST_BED
+        assert(chassisOdometry != nullptr);
+        assert(pitchMotor != nullptr);
+#endif
 
         DJISerial::SerialMessage<sizeof(OdometryData)> odometryMessage;
 
