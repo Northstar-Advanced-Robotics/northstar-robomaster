@@ -1,6 +1,9 @@
 #ifndef FLYWHEEL_INTERFACE_HPP_
 #define FLYWHEEL_INTERFACE_HPP_
 
+#include "tap/control/subsystem.hpp"
+#include "tap/drivers.hpp"
+
 namespace src::control::flywheel
 {
 /**
@@ -12,13 +15,17 @@ namespace src::control::flywheel
  * ballistics needs) while the hardware is commanded in motor RPM. Implementations own the
  * conversion between the two, so a two-wheel and a three-wheel flywheel with different wheel sizes
  * can be driven by the same commands.
+ *
+ * It is itself a subsystem, so a command holding a `FlywheelInterface` can take it as a subsystem
+ * requirement without knowing which kind of flywheel it is driving.
  */
-class FlywheelInterface
+class FlywheelInterface : public tap::control::Subsystem
 {
 public:
-    FlywheelInterface() = default;
-
-    ~FlywheelInterface() = default;
+    /**
+     * @param[in] drivers The global drivers object.
+     */
+    explicit FlywheelInterface(tap::Drivers *drivers) : tap::control::Subsystem(drivers) {}
 
     /**
      * Sets the speed projectiles should leave the barrel at, converting it to the corresponding

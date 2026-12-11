@@ -23,7 +23,7 @@ namespace src::control::flywheel
  * commanded RPM and the speed the projectile actually leaves at. Subclasses supply the motors and
  * the control loop that drives them.
  */
-class ThreeFlywheelSubsystem : public tap::control::Subsystem, public FlywheelInterface
+class ThreeFlywheelSubsystem : public FlywheelInterface
 {
 public:
     /**
@@ -33,7 +33,7 @@ public:
     explicit ThreeFlywheelSubsystem(
         tap::Drivers *drivers,
         std::array<std::array<modm::Pair<float, float>, 4>, SPIN_COUNT> spinToRPMMap)
-        : tap::control::Subsystem::Subsystem(drivers),
+        : FlywheelInterface(drivers),
           spinToRPMMap(spinToRPMMap)
     {
     }

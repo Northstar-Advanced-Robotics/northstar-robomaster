@@ -29,7 +29,10 @@ void TwoFlywheelRunCommand::execute()
             launchSpeed += increment;
         }
     }
-    lastShotSpeed = refSerial->getRobotData().turret.bulletSpeed;
+    if (refSerial != nullptr)
+    {
+        lastShotSpeed = refSerial->getRobotData().turret.bulletSpeed;
+    }
     flywheel->setDesiredLaunchSpeed(launchSpeed);
 }
 

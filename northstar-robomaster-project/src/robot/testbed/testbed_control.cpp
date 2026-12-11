@@ -58,6 +58,7 @@ void initializeSubsystems(src::robot::testbed::Drivers *drivers)
 #endif
 #ifdef USING_FLYWHEEL
     flywheel.initialize();
+    kicker.initialize();
 #endif
 #ifdef USING_TURRET
     turretSubsystem.initialize();
@@ -81,6 +82,7 @@ void registerTestSubsystems(src::robot::testbed::Drivers *drivers)
 #endif
 #ifdef USING_FLYWHEEL
     drivers->commandScheduler.registerSubsystem(&flywheel);
+    drivers->commandScheduler.registerSubsystem(&kicker);
 #endif
 #ifdef USING_TURRET
     drivers->commandScheduler.registerSubsystem(&turretSubsystem);
@@ -109,29 +111,6 @@ void startTestCommands(src::robot::testbed::Drivers *drivers)
         tap::algorithms::transforms::Transform(0, 0, 0, 0, modm::toRadian(0), modm::toRadian(180)));
 }
 
-void registerTestIoMappings(src::robot::testbed::Drivers *drivers)
-{
-#ifdef USING_AGITATOR
-    // rightSwitchUp10RPS
-    // rightSwitchMid20RPS
-    // rightSwitchDownFullAuto
-    // leftSwitchDownPressedShoot
-#endif
-#ifdef USING_HERO_AGITATOR
-    // leftSwitchDownRotateAndUnjamAgitatorWithKicker
-    // leftSwitchUpRunFlywheel
-#endif
-#ifdef USING_FLYWHEEL
-    // fPressedRunFlywheel
-#endif
-#ifdef USING_TURRET
-    // xPressedCvControl
-#endif  // USING_TURRET
-#ifdef USING_CHASSIS
-    // bPressedBeyblade
-#endif
-}
-
 src::control::imu::ImuCalibrateCommandBase *getImuCalibrateCommand() { return nullptr; }
 
 void initSubsystemCommands(src::robot::testbed::Drivers *drivers)
@@ -141,7 +120,6 @@ void initSubsystemCommands(src::robot::testbed::Drivers *drivers)
     registerTestSubsystems(drivers);
     setDefaultTestCommands(drivers);
     startTestCommands(drivers);
-    registerTestIoMappings(drivers);
 }
 }  // namespace src::robot::testbed
 

@@ -22,14 +22,14 @@ namespace src::control::flywheel
  * interpolated over speeds measured on the real hardware rather than computed from wheel geometry.
  * Subclasses supply the motors and the control loop that drives them.
  */
-class TwoFlywheelSubsystem : public tap::control::Subsystem, public FlywheelInterface
+class TwoFlywheelSubsystem : public FlywheelInterface
 {
 public:
     /**
      * @param[in] drivers The global drivers object.
      */
     explicit TwoFlywheelSubsystem(tap::Drivers *drivers)
-        : tap::control::Subsystem::Subsystem(drivers),
+        : FlywheelInterface(drivers),
           launchSpeedLinearInterpolator(MPS_TO_RPM, MODM_ARRAY_SIZE(MPS_TO_RPM))
     {
     }
