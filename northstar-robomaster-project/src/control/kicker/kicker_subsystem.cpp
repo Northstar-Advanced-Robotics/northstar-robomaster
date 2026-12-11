@@ -58,7 +58,7 @@ void KickerSubsystem::setSetpoint(float velocity)
 {
     if (kickerMotor.isMotorOnline())
     {
-        velocitySetpoint = velocity;
+        velocitySetpoint = -velocity;
     }
 }
 }  // namespace src::control::kicker
