@@ -116,6 +116,12 @@ src::control::DummySubsystem dummySubsystem(drivers());
 #include "control/flywheel/three_flywheel_run_command.hpp"
 #include "control/flywheel/two_flywheel_run_command.hpp"
 
+// kicker, fed only once the flywheels are up to speed
+#include "control/governor/flywheel_on_governor.hpp"
+#include "control/kicker/constant_velocity_kicker_command.hpp"
+#include "control/kicker/constants/kicker_constants.hpp"
+#include "control/kicker/kicker_subsystem.hpp"
+
 #endif
 
 #endif

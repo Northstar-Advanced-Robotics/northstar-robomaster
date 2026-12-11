@@ -1,11 +1,18 @@
 /**
  * Declares the flywheels: the subsystem, its run commands, and the remote mappings that drive them.
  *
- * - F toggles the flywheels at a fixed launch speed, trimmed against referee system feedback.
- * - G toggles the flywheels at an adjustable launch speed. Each time the right switch is flicked
- *   up the speed rises by one step, and each time it is flicked down it drops by one step; flick
- *   it back to the middle and out again to keep going. The speed stops at the minimum and maximum.
- *   Watch `flywheelAdjustableSpeedCommand.launchSpeed` in the debugger to see the selected speed.
+ * Bound to the remote's switches only, no keyboard:
+ *
+ * - Left switch UP: everything off. This is the safe position.
+ * - Left switch MID: flywheels spin at the adjustable launch speed.
+ * - Left switch DOWN: flywheels keep spinning and the kicker runs, but only while the flywheels
+ *   are within the `FlywheelOnGovernor` band of their requested speed.
+ * - Right switch: each flick up raises the launch speed by one step, each flick down lowers it by
+ *   one step; return to the middle between flicks. The speed stops at the minimum and maximum
+ *   and is kept while the flywheels are off. Watch `flywheelAdjustableSpeedCommand.launchSpeed`
+ *   in the debugger to see the selected speed.
+ *
+ * `flywheelRunCommand` (fixed speed, trimmed against referee feedback) is declared but not bound.
  *
  * `testbed_control.cpp` includes this file unconditionally; the `#ifdef USING_FLYWHEEL` below is
  * what actually selects it, and that switch is set in `test_def.hpp`. Also define
@@ -23,6 +30,8 @@
 
 using namespace tap::control;
 using namespace src::control::flywheel;
+using namespace src::control::governor;
+using namespace tap::control::governor;
 
 #ifdef USING_TWO_FLYWHEEL
 DJITwoFlywheelSubsystem flywheel(drivers(), LEFT_MOTOR_ID, RIGHT_MOTOR_ID, CAN_BUS);
@@ -77,14 +86,11 @@ ChangeFlywheelSpeedCommand decrementFlywheelSpeedCommand(
     &flywheelAdjustableSpeedCommand,
     ChangeFlywheelSpeedCommand::Direction::DECREASE);
 
-// flywheel mappings
-Trigger fPressedRunFlywheel =
-    TriggerHelpers::button(drivers(), tap::communication::serial::Remote::Key::F)
-        .toggleOnTrue(&flywheelRunCommand);
-
-Trigger gPressedRunAdjustableFlywheel =
-    TriggerHelpers::button(drivers(), tap::communication::serial::Remote::Key::G)
-        .toggleOnTrue(&flywheelAdjustableSpeedCommand);
+// flywheel mappings: run while the left switch is in the middle or down (anywhere but up)
+Trigger leftSwitchMidOrDownRunAdjustableFlywheel =
+    (TriggerHelpers::switchState(drivers(), Remote::Switch::LEFT_SWITCH, Remote::SwitchState::MID) ||
+     TriggerHelpers::switchState(drivers(), Remote::Switch::LEFT_SWITCH, Remote::SwitchState::DOWN))
+        .whileTrue(&flywheelAdjustableSpeedCommand);
 
 Trigger rightSwitchUpIncrementFlywheelSpeed =
     TriggerHelpers::switchState(drivers(), Remote::Switch::RIGHT_SWITCH, Remote::SwitchState::UP)
@@ -93,6 +99,24 @@ Trigger rightSwitchUpIncrementFlywheelSpeed =
 Trigger rightSwitchDownDecrementFlywheelSpeed =
     TriggerHelpers::switchState(drivers(), Remote::Switch::RIGHT_SWITCH, Remote::SwitchState::DOWN)
         .onTrue(&decrementFlywheelSpeedCommand);
+
+// kicker, gated on the flywheels being up to speed
+static constexpr float KICKER_VELOCITY = 40.0f;  // radians/second at the output shaft
+
+src::control::kicker::KickerSubsystem kicker(
+    drivers(),
+    src::control::kicker::KICKER_PID_CONFIG,
+    src::control::kicker::KICKER_CONFIG);
+
+src::control::kicker::ConstantVelocityKickerCommand runKicker(&kicker, KICKER_VELOCITY);
+
+FlywheelOnGovernor flywheelOnGovernor(flywheel);
+
+GovernorLimitedCommand<1> runKickerWhenFlywheelsOn({&kicker}, runKicker, {&flywheelOnGovernor});
+
+Trigger leftSwitchDownRunKickerWhenFlywheelsOn =
+    TriggerHelpers::switchState(drivers(), Remote::Switch::LEFT_SWITCH, Remote::SwitchState::DOWN)
+        .whileTrue(&runKickerWhenFlywheelsOn);
 #endif
 
 #endif  // USING_FLYWHEEL_HPP_
